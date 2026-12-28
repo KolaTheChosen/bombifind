@@ -93,9 +93,15 @@ async function send() {
     html += "<details><summary>SQL</summary><pre class='sql'>" + escapeHtml(data.sql) + "</pre></details>";
   }
   if (Array.isArray(data.rows) && data.rows.length) {
-    let rows = "<table><tr><th>column</th></tr>";
+    let rows = "<table><tr><th>column</th><th>value</th></tr>";
     for (const row of data.rows.slice(0, 50)) {
-      rows += "<tr>" + row.map(v => "<td>" + escapeHtml(String(v === null || v === undefined ? "" : v)) + "</td>").join("") + "</tr>";
+      if (row && typeof row === "object" && !Array.isArray(row)) {
+        for (const k of Object.keys(row)) {
+          rows += "<tr><td>" + escapeHtml(k) + "</td><td>" + escapeHtml(String(row[k] === null || row[k] === undefined ? "" : row[k])) + "</td></tr>";
+        }
+      } else if (Array.isArray(row)) {
+        rows += "<tr>" + row.map(v => "<td>" + escapeHtml(String(v === null || v === undefined ? "" : v)) + "</td>").join("") + "</tr>";
+      }
     }
     rows += "</table>";
     html += "<p class='rows'>Rows (PII masked):</p>" + rows;
