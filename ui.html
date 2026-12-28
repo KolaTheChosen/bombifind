@@ -185,7 +185,11 @@ async function send() {
     return;
   }
   const data = await resp.json();
-  let html = "<p class='answer'>" + escapeHtml(data.answer || "No answer.") + "</p>";
+  let html = "";
+  if (data.explanation) {
+    html += "<p class='explanation'>" + escapeHtml(data.explanation) + "</p>";
+  }
+  html += "<p class='answer'>" + escapeHtml(data.answer || "No answer.") + "</p>";
   if (data.sql) {
     html += "<details><summary>SQL</summary><pre class='sql'>" + escapeHtml(data.sql) + "</pre></details>";
   }

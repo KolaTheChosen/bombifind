@@ -155,6 +155,7 @@ async def api_ask(request: Request):
     result = agent.ask(question.strip())
     resp = {
         "answer": result.get("answer") or "No answer produced.",
+        "explanation": result.get("explanation") or "",
         "sql": result.get("sql") or "",
         "rows": result.get("rows") or [],
         "truncated": bool(result.get("truncated", False)),

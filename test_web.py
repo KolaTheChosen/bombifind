@@ -33,6 +33,7 @@ def main():
     assert data["sql"]
     assert isinstance(data["rows"], list)
     assert data["mode"] == "deterministic"
+    assert data.get("explanation", "").startswith("In plain words:"), data
 
     # POST /api/ask with a missing question.
     bad = client.post("/api/ask", json={})

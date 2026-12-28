@@ -249,6 +249,23 @@ class ReadOnlyAutoSchemaProvider(AutoSchemaProvider):
         }
 
 
+def plain_explanation(question: str) -> str:
+    """A one-sentence plain-language gloss for a question, so users get a simple
+    answer next to the raw SQL and rows."""
+    q = " " + question.lower()
+    if any(w in q for w in ("how many", "count", "number of", "total records", "total rows")):
+        return "In plain words: this question asks for a count of records."
+    if any(w in q for w in ("top", "latest", "last", "newest")):
+        return "In plain words: this question asks for a ranked list, limited to the top or latest items."
+    if "by " in q and any(w in q for w in ("average", "avg", "total", "group", "per ")):
+        return "In plain words: this question groups the records and summarizes each group."
+    if any(w in q for w in ("show", "list", "details", "give me", "what are the")):
+        return "In plain words: this question asks for the stored records of a table."
+    if any(w in q for w in ("schema", "tables", "table names")):
+        return "In plain words: this question asks about the database's table structure."
+    return "In plain words: this question asks for data from the database."
+
+
 class BombiGetAgent:
     """Read-only natural-language query agent over a SQLite file."""
 
@@ -563,7 +580,7 @@ class BombiGetAgent:
             "truncated": truncated,
         }
 
-    def ask(self, question: str) -> dict:
+    def _ask_impl(self, question: str) -> dict:
         """Answer a natural-language question with {answer, sql, rows} (plus safety metadata)."""
         if not question or not question.strip():
             return {
@@ -676,6 +693,14 @@ class BombiGetAgent:
                 "mode": "deterministic",
                 "truncated": False,
             }
+
+
+    def ask(self, question: str) -> dict:
+        """Public entry point: adds a plain-language explanation to every result."""
+        result = self._ask_impl(question)
+        if not result.get("explanation"):
+            result["explanation"] = plain_explanation(question)
+        return result
 
 
 if __name__ == "__main__":

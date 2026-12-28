@@ -46,6 +46,15 @@ Open `http://127.0.0.1:8765/ui` and type a question. Everything runs on your own
 
 ---
 
+## Features
+
+- Schema-driven question mapping: counts, listings, top-N, averages, groups, joins and monthly summaries.
+- A plain-language `explanation` for every answer, so you get a simple gloss next to the raw SQL and rows.
+- Read-only SQLite (`mode=ro`), single-SELECT guard, SQLite authorizer allowlist, 50-row cap and PII masking.
+- Three ways to talk to it: AG-UI 1.0 SSE (`POST /`), JSON API (`POST /api/ask`), and the browser chat (`GET /ui`).
+
+---
+
 ## Questions to try
 
 These work with the included demo database:
@@ -92,7 +101,7 @@ curl -X POST http://127.0.0.1:8765/api/ask `
   -d '{"question": "How many customers do we have?"}'
 ```
 
-The reply includes the plain-language `answer`, the generated `sql`, the masked `rows`, and safety flags such as `truncated` and `mode`.
+The reply includes the plain-language `answer`, the generated `sql`, the masked `rows`, the safety flags such as `truncated` and `mode`, and an `explanation`: a one-sentence plain-words gloss of the question, for example "In plain words: this question asks for a count of records." The browser UI shows this explanation above the answer.
 
 ### AG-UI 1.0 stream: `POST /`
 
