@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.env
+venv/
+.env.*
+bombiget_demo.db
+build/
+dist/
+*.egg-info/
+.venv/

@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+sqlalchemy
+ag-ui-protocol
+askmedb
+pillow
