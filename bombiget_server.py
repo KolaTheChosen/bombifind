@@ -22,12 +22,13 @@ from ag_ui.core.events import (
 )
 from ag_ui.encoder import EventEncoder
 
-from bombiget_agent import BombiGetAgent, DEFAULT_DB
+from ai_agent import FlintAgent
+from bombiget_agent import DEFAULT_DB
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 app = FastAPI(title="BombiGet", description="Read-only SQLite AG-UI agent")
-agent = BombiGetAgent(os.environ.get("BOMBIGET_DB", DEFAULT_DB))
+agent = FlintAgent(os.environ.get("BOMBIGET_DB", DEFAULT_DB))
 encoder = EventEncoder()
 
 
@@ -35,9 +36,9 @@ encoder = EventEncoder()
 def health():
     return {
         "status": "ok",
-        "agent": "BombiGet",
         "read_only": True,
-        "mode": "llm" if agent.llm_model else "deterministic",
+        "mode": "llm" if agent.llm_enabled else "deterministic",
+        "agent": "Flint (BombiGet)",
         "max_rows": 50,
     }
 
@@ -154,6 +155,7 @@ async def api_ask(request: Request):
         )
     result = agent.ask(question.strip())
     resp = {
+        "agent": result.get("agent") or "Flint",
         "answer": result.get("answer") or "No answer produced.",
         "explanation": result.get("explanation") or "",
         "sql": result.get("sql") or "",

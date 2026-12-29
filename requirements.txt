@@ -4,3 +4,4 @@ sqlalchemy
 ag-ui-protocol
 askmedb
 pillow
+litellm

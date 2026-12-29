@@ -1,9 +1,9 @@
 [project]
 name = "bombiget"
 version = "1.0.0"
-description = "Read-only natural-language SQLite assistant with an AG-UI endpoint"
+description = "Read-only natural-language SQLite assistant with a built-in AI agent and an AG-UI endpoint"
 requires-python = ">=3.10"
-dependencies = ["fastapi", "uvicorn", "sqlalchemy", "ag-ui-protocol", "askmedb", "pillow"]
+dependencies = ["fastapi", "uvicorn", "sqlalchemy", "ag-ui-protocol", "askmedb", "pillow", "litellm"]
 
 [project.scripts]
 bombiget = "bombiget_server:app"

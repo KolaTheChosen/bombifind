@@ -4,7 +4,7 @@ Ask a local SQLite database plain questions and get answers back, without the ri
 
 **In one sentence:** BombiGet turns "How many orders did we ship?" into a read-only database query, returns the rows, and hides personal details such as emails, phone numbers and national ID numbers.
 
-It ships with a small demo database of customers, products, employees and orders, so you can try it straight away. No API key is needed to start.
+It creates a small demo database of customers, products, employees and orders on first run, so you can try it straight away. No API key is needed to start.
 
 ---
 
@@ -55,9 +55,24 @@ Open `http://127.0.0.1:8765/ui` and type a question. Everything runs on your own
 
 ---
 
+## Built-in AI agent (Flint)
+
+BombiGet includes a small in-project AI agent in `ai_agent.py`, called **Flint**. It wraps the guarded SQL agent in a single loop: question -> guarded read-only query -> plain-language explanation + answer + SQL + masked rows.
+
+- **No key needed (default):** Flint uses the schema-driven mapper offline. `POST /api/ask` returns `"agent": "Flint"` and `/health` shows `"mode": "deterministic"`.
+- **With an LLM key:** set `BOMBIGET_LLM_MODEL` (for example `anthropic/claude-haiku-4-5-20251001`) plus the matching provider key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.). Flint then uses `askmedb` + LiteLLM to generate SQL with up to 3 self-correction attempts, still passing every statement through the same read-only guard, 50-row cap and PII masking.
+
+Try the agent directly from Python:
+
+```powershell
+python ai_agent.py
+```
+
+---
+
 ## Questions to try
 
-These work with the included demo database:
+These work with the generated demo database (after `python create_demo_db.py`):
 
 | Question | What you get |
 | --- | --- |
@@ -122,11 +137,11 @@ The stream emits `RUN_STARTED`, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `T
 
 ### Browser chat: `GET /ui`
 
-Open `http://127.0.0.1:8765/ui` for a small built-in chat page backed by `/api/ask`.
+Open `http://127.0.0.1:8765/ui` for the built-in black-and-white chat page backed by `/api/ask`. It shows the plain-language explanation, the answer, collapsible SQL and the masked rows.
 
 ### Health check: `GET /health`
 
-Returns `status`, `agent`, `read_only`, `mode` (`deterministic` or `llm`), and `max_rows`.
+Returns `status`, `agent`, `read_only`, `mode` (`deterministic`, `sql`, `guard`, or `llm`), and `max_rows`.
 
 ---
 
@@ -174,9 +189,10 @@ uvicorn bombiget_server:app --host 127.0.0.1 --port 8765
 python test_bombiget.py
 python test_server.py
 python test_web.py
+python test_ai_agent.py
 ```
 
-`test_bombiget.py` checks the read-only URL, the SQL guard against write attempts and stacked statements, the SQLite authorizer, the 50-row cap, PII masking, and a range of natural-language questions. `test_server.py` checks `/health` and the exact AG-UI SSE event sequence, including masking and blocking a write request. `test_web.py` checks the `/ui` page, `/icon.png`, and the `/api/ask` JSON endpoint. All scripts are plain Python with no test runner needed.
+`test_bombiget.py` checks the read-only URL, the SQL guard against write attempts and stacked statements, the SQLite authorizer, the 50-row cap, PII masking, and a range of natural-language questions. `test_server.py` checks `/health` and the exact AG-UI SSE event sequence, including masking and blocking a write request. `test_web.py` checks the `/ui` page, `/icon.png`, and the `/api/ask` JSON endpoint. `test_ai_agent.py` checks the in-project Flint agent loop and its read-only guard. See [CONTRIBUTING.md](CONTRIBUTING.md) for the process and safety rules. All scripts are plain Python with no test runner needed.
 
 ---
 
@@ -184,6 +200,7 @@ python test_web.py
 
 ```text
 bombiget-app/
+  ai_agent.py            # Flint: in-project AI agent loop
   bombiget_agent.py      # Read-only SQL guard, PII masking, question mapper, optional LLM path
   bombiget_server.py     # FastAPI app: POST / (AG-UI SSE), POST /api/ask, GET /ui, GET /health
   create_demo_db.py      # Builds bombiget_demo.db with sample customers, products, employees, orders
@@ -196,6 +213,7 @@ bombiget-app/
   bombiget.spec          # PyInstaller build spec (optional)
   pyproject.toml, requirements.txt
   README.md              # This guide
+  CONTRIBUTING.md        # Process and safety rules
   LICENSE                # MIT license
 ```
 `bombiget_demo.db` is created by `python create_demo_db.py` and is not stored in the repository.
