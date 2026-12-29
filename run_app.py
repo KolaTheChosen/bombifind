@@ -1,9 +1,9 @@
-"""Windows-friendly launcher: start the BombiGet server and open the browser UI.
+"""Windows-friendly launcher: start the Bombifind server and open the browser UI.
 
 Usage:
     python run_app.py [--host 127.0.0.1] [--port 8765]
 
-It starts uvicorn in a background thread on the BombiGet app and opens
+It starts uvicorn in a background thread on the Bombifind app and opens
 http://127.0.0.1:<port>/ui in the default browser. The server must run
 on the same machine; the SQLite database is opened read-only.
 """
@@ -15,7 +15,7 @@ import webbrowser
 
 import uvicorn
 
-from bombiget_server import app
+from bombifind_server import app
 
 
 def main():
@@ -31,7 +31,7 @@ def main():
     time.sleep(1.0)
     url = f"http://{args.host}:{args.port}/ui"
     webbrowser.open(url)
-    print(f"BombiGet UI opening at {url}")
+    print(f"Bombifind UI opening at {url}")
     # Keep the launcher alive; Ctrl+C stops everything.
     try:
         while True:

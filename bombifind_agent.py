@@ -1,4 +1,4 @@
-"""BombiGet: read-only natural-language SQLite agent.
+"""Bombifind: read-only natural-language SQLite agent.
 
 Safety layers (all enforced before any SQL reaches the database):
   1. Connection URL is forced to SQLite in read-only mode (mode=ro).
@@ -8,7 +8,7 @@ Safety layers (all enforced before any SQL reaches the database):
      allowing SELECT/READ/FUNCTION/RECURSIVE only.
   4. Returned rows are capped at 50 and PII values are masked as ***.
 
-If an LLM key is configured (BOMBIGET_LLM_MODEL plus a provider API key),
+If an LLM key is configured (BOMBIFIND_LLM_MODEL plus a provider API key),
 AskMeDBEngine generates the SQL with up to 3 self-correction attempts.
 Otherwise a deterministic question-to-SQL mapper answers common questions so
 the service works end to end without credentials.
@@ -25,7 +25,7 @@ from askmedb.context.schema import SchemaProvider
 from askmedb.db.sqlalchemy_connector import SQLAlchemyConnector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_DB = os.path.join(HERE, "bombiget_demo.db")
+DEFAULT_DB = os.path.join(HERE, "bombifind_demo.db")
 MAX_ROWS = 50
 MAX_RETRIES = 3
 MASK = "***"
@@ -266,15 +266,15 @@ def plain_explanation(question: str) -> str:
     return "In plain words: this question asks for data from the database."
 
 
-class BombiGetAgent:
+class BombifindAgent:
     """Read-only natural-language query agent over a SQLite file."""
 
     def __init__(self, db_path: str = DEFAULT_DB, llm_model: str | None = None):
         self.db_path = os.path.abspath(db_path)
         self.url = readonly_sqlite_url(self.db_path)
         self.db = GuardedConnector(self.url)
-        self.schema = ReadOnlyAutoSchemaProvider(self.db, database_name="BombiGet Demo")
-        self.llm_model = llm_model or os.environ.get("BOMBIGET_LLM_MODEL")
+        self.schema = ReadOnlyAutoSchemaProvider(self.db, database_name="Bombifind Demo")
+        self.llm_model = llm_model or os.environ.get("BOMBIFIND_LLM_MODEL")
         self.engine = None
         if self.llm_model:
             config = AskMeDBConfig(
@@ -596,7 +596,7 @@ class BombiGetAgent:
         # correctly treats string literals as data (e.g. SELECT 'DROP TABLE ...').
         is_raw_select = bool(re.match(r"^\s*SELECT\b", question, re.IGNORECASE))
         if not is_raw_select and WRITE_INTENT.search(question):
-            msg = "Blocked: BombiGet is read-only and cannot modify data, tables, or permissions."
+            msg = "Blocked: Bombifind is read-only and cannot modify data, tables, or permissions."
             return {
                 "answer": msg,
                 "sql": "",
@@ -704,7 +704,7 @@ class BombiGetAgent:
 
 
 if __name__ == "__main__":
-    agent = BombiGetAgent()
+    agent = BombifindAgent()
     for q in [
         "How many customers do we have?",
         "Show me customer details",

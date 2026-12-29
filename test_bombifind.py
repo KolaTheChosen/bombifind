@@ -1,10 +1,10 @@
-"""Safety and behaviour checks for BombiGet."""
+"""Safety and behaviour checks for Bombifind."""
 
 import os
 import sqlite3
 
-from bombiget_agent import (
-    BombiGetAgent,
+from bombifind_agent import (
+    BombifindAgent,
     DEFAULT_DB,
     MAX_ROWS,
     ReadOnlyViolation,
@@ -78,7 +78,7 @@ def main():
     conn.close()
 
     # 4. Agent answers: PII masked, row cap, clear errors
-    agent = BombiGetAgent()
+    agent = BombifindAgent()
     res = agent.ask("Show me customer details")
     assert res["error"] is None and len(res["rows"]) == 10
     for row in res["rows"]:

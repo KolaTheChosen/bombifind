@@ -1,13 +1,13 @@
-"""Checks for the in-project Flint AI agent layer."""
+"""Checks for the in-project Alpha AI assistant layer."""
 
-from ai_agent import FlintAgent
-from bombiget_agent import DEFAULT_DB
+from ai_agent import AlphaAgent
+from bombifind_agent import DEFAULT_DB
 
 
 def main():
-    agent = FlintAgent(db_path=DEFAULT_DB)
+    agent = AlphaAgent(db_path=DEFAULT_DB)
     out = agent.run("How many records in table orders?")
-    assert out["agent"] == "Flint", out
+    assert out["agent"] == "Alpha", out
     assert out["question"] == "How many records in table orders?"
     assert out["explanation"].startswith("In plain words:"), out
     assert "120" in out["answer"], out
@@ -15,17 +15,33 @@ def main():
     assert out["mode"] == "deterministic", out
     assert out["llm_enabled"] is False, out
     assert out["error"] is None, out
+    assert len(out["thinking"]) >= 3 and "Understood:" in out["thinking"][0], out
 
-    # Personality: greetings get a warm hello and a nudge back to the data.
+    # Personality: greetings and identity get warm, grounded replies.
     hi = agent.run("hi")
-    assert "Flint" in hi["answer"] and "database" in hi["answer"].lower(), hi
+    assert "Alpha" in hi["answer"] and "database" in hi["answer"].lower(), hi
     assert hi["sql"] == "" and hi["rows"] == [] and hi["mode"] == "guard", hi
+    assert hi["thinking"], hi
 
-    # Strict scope: off-topic questions never reach the database or general chat.
+    who = agent.run("who are you?")
+    assert "Alpha" in who["answer"] and "Bombifind" in who["answer"], who
+    assert "read-only" in who["answer"], who
+    assert "Question about Alpha" in who["thinking"][0], who
+
+    # Follow-up uses remembered context without asking the user to repeat it.
+    first = agent.run("How many orders do we have?")
+    assert "120" in first["answer"], first
+    follow = agent.run("and how many of those are completed?")
+    assert "completed" in follow["resolved_question"].lower(), follow
+    assert "48" in follow["answer"], follow
+    assert any("Resolved the follow-up" in s for s in follow["thinking"]), follow
+
+    # Strict scope: off-topic questions never reach SQL or general chat.
     for q in ["What is the weather in Warsaw?", "Tell me a joke", "How are you?"]:
         off = agent.run(q)
         assert "only answer" in off["answer"].lower(), (q, off)
         assert off["sql"] == "" and off["rows"] == [] and off["mode"] == "guard", (q, off)
+        assert "Scope check" in off["thinking"][0], (q, off)
 
     # Ambiguous input without a database signal is refused, not guessed.
     vague = agent.run("Tell me something interesting")
@@ -38,9 +54,10 @@ def main():
     # Compatibility alias used by the AG-UI server.
     alias = agent.ask("How many customers do we have?")
     assert "explanation" in alias and "10" in alias["answer"], alias
+    assert alias["thinking"], alias
 
     agent.close()
-    print("FLINT AI AGENT CHECKS PASSED")
+    print("ALPHA AI AGENT CHECKS PASSED")
 
 
 if __name__ == "__main__":

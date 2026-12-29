@@ -1,6 +1,6 @@
-# PyInstaller spec for BombiGet (optional).
-# Build with: pyinstaller bombiget.spec
-# Then run dist/bombiget/bombiget.exe (or run_app.py with PyInstaller boot).
+# PyInstaller spec for Bombifind (optional).
+# Build with: pyinstaller bombifind.spec
+# Then run dist/bombifind/bombifind.exe (or run_app.py with PyInstaller boot).
 
 import os
 from PyInstaller.utils.hooks import collect_submodules
@@ -10,8 +10,8 @@ here = os.path.abspath(".")
 a = None
 pyz = None
 
-# BombiGet's agent module imports many sibling modules; collect them.
-hiddenimports = collect_submodules("bombiget_agent") if False else []
+# Bombifind's agent module imports many sibling modules; collect them.
+hiddenimports = collect_submodules("bombifind_agent") if False else []
 hiddenimports = ["ag_ui.core.events", "ag_ui.encoder"]
 
 a = Analysis(
@@ -35,7 +35,7 @@ exe = EXE(
     a.binaries,
     a.zipfiles,
     a.datas,
-    name="bombiget",
+    name="bombifind",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

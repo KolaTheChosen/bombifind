@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from bombiget_server import app
+from bombifind_server import app
 
 
 def main():
@@ -35,9 +35,9 @@ def main():
     assert data["mode"] == "deterministic"
     assert data.get("explanation", "").startswith("In plain words:"), data
 
-    # Flint's persona and database-only scope on the JSON endpoint.
+    # Alpha's persona and database-only scope on the JSON endpoint.
     hi = client.post("/api/ask", json={"question": "hi"}).json()
-    assert hi["agent"] == "Flint" and "Flint" in hi["answer"], hi
+    assert hi["agent"] == "Alpha" and "Alpha" in hi["answer"], hi
     assert hi["sql"] == "" and hi["mode"] == "guard", hi
     off = client.post("/api/ask", json={"question": "What is the weather in Warsaw?"}).json()
     assert "only answer" in off["answer"].lower() and off["sql"] == "", off

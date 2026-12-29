@@ -1,7 +1,7 @@
-"""AG-UI 1.0 HTTP/SSE server for BombiGet.
+"""AG-UI 1.0 HTTP/SSE server for Bombifind.
 
 Start with:
-    uvicorn bombiget_server:app --host 127.0.0.1 --port 8765
+    uvicorn bombifind_server:app --host 127.0.0.1 --port 8765
 
 OpenBot connection: New Bot > Bring your own agent > http://127.0.0.1:8765/
 """
@@ -22,13 +22,13 @@ from ag_ui.core.events import (
 )
 from ag_ui.encoder import EventEncoder
 
-from ai_agent import FlintAgent
-from bombiget_agent import DEFAULT_DB
+from ai_agent import AlphaAgent
+from bombifind_agent import DEFAULT_DB
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-app = FastAPI(title="BombiGet", description="Read-only, database-only SQLite AG-UI agent (Flint)")
-agent = FlintAgent(os.environ.get("BOMBIGET_DB", DEFAULT_DB))
+app = FastAPI(title="Bombifind", description="Read-only, database-only SQLite AG-UI agent (Alpha)")
+agent = AlphaAgent(os.environ.get("BOMBIFIND_DB", DEFAULT_DB))
 encoder = EventEncoder()
 
 
@@ -39,8 +39,8 @@ def health():
         "read_only": True,
         "database_only": True,
         "mode": "llm" if agent.llm_enabled else "deterministic",
-        "agent": "Flint (BombiGet)",
-        "persona": "Friendly, concise, database-only",
+        "agent": "Alpha (Bombifind)",
+        "persona": "Conversational, thoughtful, database-only",
         "max_rows": 50,
     }
 
@@ -93,6 +93,10 @@ async def run_agent(request: Request):
             message_id = f"msg_{uuid.uuid4().hex}"
             result = agent.ask(question)
             answer = result["answer"] or "No answer produced."
+            # Show Alpha's short reasoning steps in OpenBot chat.
+            steps = result.get("thinking") or []
+            if steps:
+                answer = "Thinking:\n" + "\n".join("- " + s for s in steps) + "\n\n" + answer
             # Include the masked row table so OpenBot users can see the data,
             # while keeping all PII values masked as ***.
             if result["rows"]:
@@ -111,7 +115,7 @@ async def run_agent(request: Request):
             )
         except Exception as exc:
             yield encoder.encode(
-                RunErrorEvent(message=f"BombiGet failed: {exc}", code="INTERNAL_ERROR")
+                RunErrorEvent(message=f"Bombifind failed: {exc}", code="INTERNAL_ERROR")
             )
 
     return StreamingResponse(
@@ -157,8 +161,10 @@ async def api_ask(request: Request):
         )
     result = agent.ask(question.strip())
     resp = {
-        "agent": result.get("agent") or "Flint",
+        "agent": result.get("agent") or "Alpha",
         "answer": result.get("answer") or "No answer produced.",
+        "thinking": result.get("thinking") or [],
+        "resolved_question": result.get("resolved_question") or question.strip(),
         "explanation": result.get("explanation") or "",
         "sql": result.get("sql") or "",
         "rows": result.get("rows") or [],

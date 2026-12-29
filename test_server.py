@@ -1,8 +1,8 @@
-"""End-to-end AG-UI 1.0 SSE check for BombiGet."""
+"""End-to-end AG-UI 1.0 SSE check for Bombifind."""
 
 from fastapi.testclient import TestClient
 
-from bombiget_server import app
+from bombifind_server import app
 
 
 def parse_sse(text: str):

@@ -1,34 +1,33 @@
-"""In-project AI assistant layer for BombiGet (the 'Flint' style agent).
+"""Alpha: the in-project AI assistant for Bombifind.
 
-This module wraps BombiGetAgent with a small, inspectable agent loop:
-  1. Classify the message: database question, small talk, or out-of-scope.
-  2. For database questions, ask the underlying SQL agent for a guarded
-     read-only answer.
-  3. Reply in a consistent, friendly voice with a plain-language explanation,
-     the raw answer, the SQL, the masked rows, and the safety mode.
+Alpha is a conversational, database-grounded assistant. It:
+  - Remembers the last topic / table / question in the conversation so follow-ups
+    like "and how many of those are completed?" make sense.
+  - Shows short, honest thinking steps (what it understood, what it checked,
+    what it concluded) before giving the answer.
+  - Has a consistent, warm, lightly witty personality without making things up.
+  - Stays strictly inside the database: write attempts are blocked, off-topic
+    questions are declined politely, and every claim comes from a real query.
 
-Flint is deliberately database-only: greetings get a warm hello with a nudge
-toward the data, and anything unrelated to the database gets a polite refusal.
-No general-purpose chat, no invented facts, no writing to the database.
-
-When BOMBIGET_LLM_MODEL and a provider key are set, the underlying agent uses
+When BOMBIFIND_LLM_MODEL and a provider key are set, the underlying engine uses
 askmedb + LiteLLM to generate SQL with up to 3 self-correction attempts. Every
-generated statement still passes through BombiGet's read-only guard, 50-row cap
+generated statement still passes through Bombifind's read-only guard, 50-row cap
 and PII masking. Without a key, the same loop runs on the deterministic mapper,
-so the project works offline out of the box.
+so Alpha works offline out of the box.
 
 No secrets are stored in this file; keys are read from environment variables.
 """
 
 import os
 import re
+from collections import deque
 
-from bombiget_agent import BombiGetAgent, DEFAULT_DB, MAX_ROWS
+from bombifind_agent import BombifindAgent, DEFAULT_DB, MAX_ROWS
 
-PERSONA = "Flint"
+PERSONA = "Alpha"
+MAX_HISTORY = 8
 
-# Short greetings / thanks / small talk. Answer warmly, never pretend to chat
-# about anything outside the database.
+# Short greetings / thanks / small talk. Answer warmly, then steer back to data.
 GREETINGS = re.compile(
     r"^\s*(?:hi|hey|hello|yo|sup|howdy|good\s+(?:morning|afternoon|evening)|"
     r"thanks|thank\s+you|thx|cheers|nice|ok|okay|cool|great|bye|goodbye|"
@@ -36,10 +35,18 @@ GREETINGS = re.compile(
     re.IGNORECASE,
 )
 
+# Questions about Alpha itself / its capabilities (allowed, persona-grounded).
+IDENTITY = re.compile(
+    r"\b(who\s+are\s+you|what\s+are\s+you|what\s+can\s+you\s+do|"
+    r"how\s+do\s+you\s+work|what\s+do\s+you\s+know|your\s+personality|"
+    r"are\s+you\s+(?:an?\s+)?ai|explain\s+yourself)\b",
+    re.IGNORECASE,
+)
+
 # Anything matching these topics is off-limits even if it mentions a table word.
 OFF_TOPIC = re.compile(
     r"\b(weather|forecast|news|politics|president|election|joke|jokes|"
-    r"recipe|recipes|pierogi|football|soccer|movie|movies|song|music|"
+    r"recipe|recipes|football|soccer|movie|movies|song|music|"
     r"translate|translation|write\s+(?:a|me|an)\s+(?:poem|story|essay|letter|email)|"
     r"code\s+review|your\s+name|my\s+name|date\s+of\s+birth|horoscope|"
     r"how\s+are\s+you|what\s+time\s+is\s+it|current\s+time|today'?s\s+date|"
@@ -56,40 +63,51 @@ DATA_TERMS = re.compile(
     re.IGNORECASE,
 )
 
+# Follow-ups that refer back to the previous question / table.
+FOLLOWUP = re.compile(
+    r"^\s*(?:and|what\s+about|how\s+about|show\s+me\s+(?:those|them|it)|"
+    r"those|that|them|it|same|now|then|also|plus|but)\b",
+    re.IGNORECASE,
+)
 
-def classify_message(text: str) -> str:
-    """Return 'greeting', 'off_topic', or 'database'.
+THAT = re.compile(r"\b(those|that|them|it|same)\b", re.IGNORECASE)
 
-    The rule is conservative: if there is no clear database signal, Flint does
-    not guess or try to answer from general knowledge.
-    """
+
+def classify_message(text: str, has_history: bool = False) -> str:
+    """Return 'greeting', 'identity', 'off_topic', or 'database'."""
     q = (text or "").strip()
     if not q:
         return "off_topic"
+    if IDENTITY.search(q) and not DATA_TERMS.search(q):
+        return "identity"
     if GREETINGS.match(q):
         return "greeting"
     if OFF_TOPIC.search(q) and not re.match(r"^\s*SELECT\b", q, re.IGNORECASE):
         return "off_topic"
     if DATA_TERMS.search(q) or re.match(r"^\s*SELECT\b", q, re.IGNORECASE):
         return "database"
+    if has_history and (FOLLOWUP.match(q) or THAT.search(q)):
+        return "database"
     return "off_topic"
 
 
-def _reply(kind: str, answer: str) -> dict:
+def _reply(kind: str, answer: str, thinking: list[str], mode: str = "guard") -> dict:
     """Shape a persona-consistent reply for non-query messages."""
     explanations = {
-        "greeting": "Flint is a database-only assistant, ready for a data question.",
-        "off_topic": "Flint only answers questions about this database.",
+        "greeting": "Alpha is a conversational, database-only assistant.",
+        "identity": "Alpha explains how it works, still staying inside the database.",
+        "off_topic": "Alpha only answers questions about this database.",
     }
     return {
         "agent": PERSONA,
         "question": "",
+        "thinking": thinking,
         "explanation": explanations[kind],
         "answer": answer,
         "sql": "",
         "rows": [],
         "truncated": False,
-        "mode": "guard",
+        "mode": mode,
         "llm_enabled": False,
         "error": None,
     }
@@ -100,7 +118,6 @@ def _voice(answer: str, ok: bool) -> str:
     if not answer:
         return answer
     if not ok:
-        # Refusals / blocks get a short friendly framing, keeping the exact reason.
         if answer.startswith("Blocked:"):
             return "Nice try. " + answer
         if "cannot answer that from this database" in answer:
@@ -112,44 +129,165 @@ def _voice(answer: str, ok: bool) -> str:
     return answer
 
 
-class FlintAgent:
-    """A lightweight, read-only, database-only data analyst agent."""
+def _insight(question: str, rows: list[dict], error) -> str:
+    """Generate one concrete, data-grounded observation when the numbers allow it.
+
+    Never invents numbers: every figure comes straight from the returned rows.
+    """
+    if error or not rows or len(rows) > 12:
+        return ""
+    q = " " + question.lower() + " "
+    first = rows[0]
+    # Single aggregated number: add a short, human reading.
+    if len(rows) == 1 and len(first) <= 3:
+        vals = list(first.values())
+        if len(vals) == 1 and isinstance(vals[0], (int, float)):
+            col = list(first.keys())[0]
+            if "count" in col or "row_count" in col:
+                return f"So the current tally is {vals[0]}."
+            return f"Reading: {col.replace('_', ' ')} is {vals[0]}."
+        if "total_revenue" in first:
+            return (
+                f"That is {first['total_revenue']} across {first.get('order_count', '?')} "
+                "completed orders."
+            )
+        if "avg_salary" in first:
+            return f"Average: {first['avg_salary']}."
+    # Status breakdown: point out the top status.
+    if "status" in q and "row_count" in first:
+        top = max(rows, key=lambda r: r.get("row_count") or 0)
+        return f"Most frequent status: {top.get('group_key')} ({top.get('row_count')} rows)."
+    # Department / category breakdowns: name the leader.
+    if ("by department" in q or "by category" in q) and len(rows) >= 2:
+        metric_key = next(
+            (k for k in first if k.startswith("avg_") or k.startswith("total_") or k == "revenue"),
+            "row_count",
+        )
+        top = max(rows, key=lambda r: r.get(metric_key) or 0)
+        return f"Leading {top.get('group_key')} by {metric_key.replace('_', ' ')}: {top.get(metric_key)}."
+    return ""
+
+
+class AlphaAgent:
+    """Alpha: conversational, reasoning, read-only, database-only assistant."""
 
     def __init__(self, db_path: str = DEFAULT_DB, llm_model: str | None = None):
         self.name = PERSONA
-        self.core = BombiGetAgent(db_path=db_path, llm_model=llm_model)
+        self.core = BombifindAgent(db_path=db_path, llm_model=llm_model)
         self.max_rows = MAX_ROWS
+        self.history: deque[dict] = deque(maxlen=MAX_HISTORY)
 
     @property
     def llm_enabled(self) -> bool:
         return bool(self.core.llm_model)
 
+    def _remember(self, question: str, result: dict):
+        if result.get("error") or result.get("mode") == "guard":
+            return
+        self.history.append(
+            {
+                "question": question,
+                "sql": result.get("sql", ""),
+                "rows": result.get("rows", []),
+            }
+        )
+
+    def _resolve_followup(self, question: str) -> str:
+        """Use the last database question to give follow-ups a real referent."""
+        if not self.history or not FOLLOWUP.match(question):
+            return question
+        last = self.history[-1]
+        base = last["question"]
+        # Detach a trailing "and ..." into a standalone question about the same topic.
+        q = re.sub(r"^\s*(?:and|also|plus|but|now|then)\s+", "", question).strip()
+        if not THAT.search(q):
+            return q.replace("those", "the").replace("them", "the") if q else base
+        topic = re.search(
+            r"\b(customers?|products?|employees?|orders?|revenue|salary|salaries|status|department)\b",
+            base,
+            re.IGNORECASE,
+        )
+        topic_word = topic.group(1).lower() if topic else "orders"
+        q = THAT.sub(topic_word, q)
+        # Clean up "of orders are completed" -> "orders are completed".
+        q = re.sub(r"\bof\s+(" + re.escape(topic_word) + r")\b", r"\1", q, flags=re.IGNORECASE)
+        return q
+
+    def _thinking(self, question: str, kind: str, resolved: str, result: dict) -> list[str]:
+        """Short, honest reasoning trace shown before the answer."""
+        if kind == "greeting":
+            return ["Greeting detected", "Scope check: conversation stays on the database"]
+        if kind == "identity":
+            return ["Question about Alpha", "Answering from my own capabilities, no data needed"]
+        if kind == "off_topic":
+            return ["Scope check: no link to this database", "Refusing to guess or invent facts"]
+        steps = [f"Understood: {resolved}"]
+        if resolved != question:
+            steps.append("Resolved the follow-up using the previous question")
+        mode = result.get("mode")
+        if mode == "guard":
+            steps.append("Safety check: read-only guard blocked the request")
+        elif mode == "sql":
+            steps.append("Checked the read-only SQL guard and 50-row cap")
+            steps.append(f"Retrieved {len(result.get('rows') or [])} row(s), PII masked")
+        elif result.get("error"):
+            steps.append("Could not map this to the schema; no data was invented")
+        else:
+            steps.append("Matched the question to the live table schema")
+            steps.append(
+                f"Ran a read-only query ({result.get('mode')}), capped at {MAX_ROWS} rows, PII masked"
+            )
+        if not result.get("error"):
+            steps.append("Checked the result for a useful takeaway")
+        return steps
+
     def run(self, question: str) -> dict:
-        """Run one message through the agent loop and return a structured result."""
+        """Run one message through Alpha's loop and return a structured result."""
         text = (question or "").strip()
-        kind = classify_message(text)
+        kind = classify_message(text, has_history=bool(self.history))
         if kind == "greeting":
             return _reply(
                 "greeting",
-                "Hello, I am Flint. I keep to the database: ask me about "
-                "customers, products, employees, or orders and I will fetch "
-                "the numbers with personal details masked.",
+                "Hey, I am Alpha. I live inside Bombifind and I only talk about "
+                "what is actually in this database. Ask me about customers, "
+                "products, employees, or orders, and I will think it through, "
+                "pull the numbers, and mask personal details.",
+                self._thinking(text, kind, text, {}),
+            )
+        if kind == "identity":
+            return _reply(
+                "identity",
+                "I am Alpha, the assistant built into Bombifind. I read the "
+                "database through a strict read-only guard, keep at most 50 rows, "
+                "hide emails, phone numbers and national IDs, and remember the "
+                "last question so follow-ups make sense. I show my thinking steps, "
+                "but I will not chat about things outside the data or make numbers up.",
+                self._thinking(text, kind, text, {}),
             )
         if kind == "off_topic":
             return _reply(
                 "off_topic",
                 "I only answer things about this database. No weather reports, "
-                "no small talk outside the data. Ask me about customers, "
-                "products, employees, or orders instead.",
+                "no small talk outside the data, no invented facts. Ask me about "
+                "customers, products, employees, or orders instead.",
+                self._thinking(text, kind, text, {}),
             )
 
-        result = self.core.ask(text)
+        resolved = self._resolve_followup(text)
+        result = self.core.ask(resolved)
         error = result.get("error")
+        answer = _voice(result.get("answer") or "", ok=not error)
+        insight = _insight(resolved, result.get("rows") or [], error)
+        if insight and insight not in answer:
+            answer = answer.rstrip() + " " + insight
+        self._remember(text, result)
         return {
             "agent": self.name,
             "question": text,
+            "resolved_question": resolved,
+            "thinking": self._thinking(text, kind, resolved, result),
             "explanation": result.get("explanation") or "",
-            "answer": _voice(result.get("answer") or "", ok=not error),
+            "answer": answer,
             "sql": result.get("sql") or "",
             "rows": result.get("rows") or [],
             "truncated": bool(result.get("truncated", False)),
@@ -159,7 +297,7 @@ class FlintAgent:
         }
 
     def ask(self, question: str) -> dict:
-        """Compatibility alias for BombiGetAgent.ask(), with persona + scope."""
+        """Compatibility alias for BombifindAgent.ask(), with persona + scope."""
         return self.run(question)
 
     def close(self):
@@ -167,15 +305,18 @@ class FlintAgent:
 
 
 if __name__ == "__main__":
-    agent = FlintAgent()
+    agent = AlphaAgent()
     for q in [
         "hi",
+        "who are you?",
         "What is the weather in Warsaw?",
         "How many orders do we have?",
+        "and how many of those are completed?",
         "Show me customer details",
     ]:
         out = agent.run(q)
         print(f"Q: {q}")
-        print("  Explanation:", out["explanation"])
-        print("  Answer:     ", out["answer"])
-        print("  LLM mode:   ", out["llm_enabled"])
+        for step in out["thinking"]:
+            print("  *", step)
+        print("  Answer:", out["answer"])
+        print("  LLM mode:", out["llm_enabled"])

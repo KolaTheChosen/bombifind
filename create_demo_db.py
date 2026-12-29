@@ -1,10 +1,10 @@
-"""Create a small read-only-friendly SQLite demo database for BombiGet."""
+"""Create a small read-only-friendly SQLite demo database for Bombifind."""
 
 import os
 import sqlite3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(HERE, "bombiget_demo.db")
+DB_PATH = os.path.join(HERE, "bombifind_demo.db")
 
 
 def build(path: str = DB_PATH) -> str:

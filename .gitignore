@@ -3,7 +3,7 @@ __pycache__/
 .env
 venv/
 .env.*
-bombiget_demo.db
+bombifind_demo.db
 build/
 dist/
 *.egg-info/
