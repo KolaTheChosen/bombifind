@@ -14,7 +14,7 @@
     --muted: #aaaaaa;
     --border: #333333;
     --accent: #ffffff;
-    --ease: cubic-bezier(.16, 1, .3, 1);
+    --ease: cubic-bezier(.22, 1, .36, 1);
   }
   * { box-sizing: border-box; }
   html, body { background: var(--bg); }
@@ -94,6 +94,42 @@
     width: 0; height: 1px; background: #fff;
     animation: lineGrow 1s var(--ease) .55s forwards;
   }
+  #intro .intro-scan {
+    position: absolute; width: 260px; height: 1px; background: #fff;
+    opacity: 0; animation: scanPass .45s ease-out .15s forwards;
+  }
+  @keyframes scanPass {
+    0% { opacity: 0; transform: translateY(-40px); }
+    50% { opacity: .35; }
+    100% { opacity: 0; transform: translateY(40px); }
+  }
+  #intro::before {
+    content: ""; position: absolute; inset: 0; opacity: .04; pointer-events: none;
+    background: repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 3px);
+  }
+  header { overflow: hidden; }
+  header::after {
+    content: ""; position: absolute; bottom: 0; left: 0; width: 120px; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent);
+    animation: headerSweep 8s ease-in-out infinite;
+  }
+  @keyframes headerSweep {
+    0%, 55% { transform: translateX(-20vw); opacity: 0; }
+    60% { opacity: 1; }
+    88% { opacity: 1; }
+    92%, 100% { transform: translateX(120vw); opacity: 0; }
+  }
+  header .badges .live::before {
+    content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+    background: #fff; margin-right: 6px; vertical-align: middle;
+    animation: liveBlink 2.4s ease-in-out infinite;
+  }
+  @keyframes liveBlink { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+  header .badges span { opacity: 0; animation: fadeUp .22s var(--ease) forwards; }
+  header .badges span:nth-child(1) { animation-delay: .52s; }
+  header .badges span:nth-child(2) { animation-delay: .58s; }
+  header .badges span:nth-child(3) { animation-delay: .64s; }
+  header .badges span:nth-child(4) { animation-delay: .70s; }
   #intro .intro-alpha {
     font-size: 13px; color: var(--muted); letter-spacing: .06em;
     opacity: 0; animation: fadeUp .8s var(--ease) .95s forwards;
@@ -155,6 +191,18 @@
     animation: msgIn .45s var(--ease) both;
   }
   @keyframes msgIn { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+  .msg.enter-user { animation: enterUser .26s var(--ease) both; }
+  .msg.enter-agent { animation: enterAgent .26s var(--ease) both; }
+  @keyframes enterUser { from { opacity: 0; transform: translate(10px, 8px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes enterAgent { from { opacity: 0; transform: translate(-10px, 8px) scale(.985); } to { opacity: 1; transform: none; } }
+  .agent .thinking {
+    background: linear-gradient(90deg, #1a1a1a, #2a2a2a, #1a1a1a);
+    background-size: 200% 100%;
+    animation: thinkShimmer 1.2s linear infinite;
+  }
+  @keyframes thinkShimmer { from { background-position: 200% 0; } to { background-position: 0 0; } }
+  details[open] .sql, details[open] table { animation: revealFade .18s ease both; }
+  @keyframes revealFade { from { opacity: 0; } to { opacity: 1; } }
   .user {
     align-self: flex-end; background: #ffffff; color: #000000; font-weight: 600;
     box-shadow: 0 8px 30px rgba(255,255,255,.12);
@@ -230,7 +278,9 @@
   button.send:hover::after { animation: shimmer .7s ease; }
   @keyframes shimmer { to { left: 160%; } }
   button.send:hover { transform: translateY(-2px); }
-  button:disabled { opacity: .45; cursor: wait; transform: none; }
+  button:disabled { cursor: wait; transform: none; animation: busyPulse 1s ease-in-out infinite; }
+  @keyframes busyPulse { 0%, 100% { opacity: .45; } 50% { opacity: .75; } }
+  .chips button:active, button.send:active { transform: translateY(0) scale(.98); }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
@@ -244,6 +294,7 @@
 
 <div id="intro" role="presentation">
   <div class="intro-ring"></div><div class="intro-ring r2"></div>
+  <div class="intro-scan" aria-hidden="true"></div>
   <img class="intro-mark" src="/icon.png" alt="">
   <h2 class="intro-title">Bombifind</h2>
   <div class="intro-line"></div>
@@ -283,12 +334,22 @@ const EXAMPLES = [
   "Show me the latest 5 orders"
 ];
 
+const prefersReduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 function finishIntro() {
+  if (document.body.classList.contains("ready")) return;
   intro.classList.add("done");
   document.body.classList.add("ready");
+  setTimeout(() => intro.remove(), 900);
+  input.focus({ preventScroll: true });
 }
 document.getElementById("skipIntro").onclick = finishIntro;
-setTimeout(finishIntro, 2150);
+if (prefersReduced()) {
+  document.body.classList.add("reduce-motion");
+  finishIntro();
+} else {
+  intro.addEventListener("animationend", e => { if (e.animationName === "fadeOut") finishIntro(); });
+  setTimeout(finishIntro, 2150);
+}
 
 fetch("/health").then(r => r.json()).then(d => {
   document.getElementById("modelTag").textContent = d.local_llm ? "Local AI: " + d.local_llm.split("/").pop() : "Offline mode";
@@ -333,6 +394,10 @@ fetch("/api/pulse").then(r => r.json()).then(d => {
 function addMsg(cls, html) {
   const div = document.createElement("div");
   div.className = "msg " + cls;
+  if (!prefersReduced()) {
+    div.classList.add("enter", cls === "user" ? "enter-user" : "enter-agent");
+    div.addEventListener("animationend", () => div.classList.remove("enter", "enter-user", "enter-agent"), { once: true });
+  }
   div.innerHTML = html;
   main.appendChild(div);
   main.scrollTop = main.scrollHeight;
@@ -393,7 +458,7 @@ async function send() {
   }
   if (data.truncated) html += "<p class='rows'>Results truncated to 50 rows.</p>";
   out.innerHTML = html;
-  out.scrollIntoView({ block: "nearest" });
+  out.scrollIntoView({ block: "nearest", behavior: prefersReduced() ? "auto" : "smooth" });
   reset();
 }
 function reset() { busy = false; sendBtn.disabled = false; sendBtn.textContent = "Ask"; }
