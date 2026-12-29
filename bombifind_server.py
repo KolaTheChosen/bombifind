@@ -24,6 +24,7 @@ from ag_ui.encoder import EventEncoder
 
 from ai_agent import AlphaAgent
 from bombifind_agent import DEFAULT_DB
+from features import ai_summary, dataset_pulse, schema_tour, suggest_questions
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -41,8 +42,30 @@ def health():
         "mode": "llm" if agent.llm_enabled else "deterministic",
         "agent": "Alpha (Bombifind)",
         "persona": "Conversational, thoughtful, database-only",
+        "local_llm": agent.local_model_name,
         "max_rows": 50,
     }
+
+
+@app.get("/api/schema")
+def api_schema():
+    """AI-friendly schema tour: tables, row counts, columns and meanings."""
+    return schema_tour(os.environ.get("BOMBIFIND_DB", DEFAULT_DB))
+
+
+@app.get("/api/suggestions")
+def api_suggestions():
+    """Context-aware question suggestions for the current database."""
+    return {
+        "questions": suggest_questions(os.environ.get("BOMBIFIND_DB", DEFAULT_DB)),
+        "summary": ai_summary(os.environ.get("BOMBIFIND_DB", DEFAULT_DB)),
+    }
+
+
+@app.get("/api/pulse")
+def api_pulse():
+    """Headline metrics computed from the live database."""
+    return dataset_pulse(os.environ.get("BOMBIFIND_DB", DEFAULT_DB))
 
 
 def _extract_question(payload: dict) -> str:
@@ -170,6 +193,8 @@ async def api_ask(request: Request):
         "rows": result.get("rows") or [],
         "truncated": bool(result.get("truncated", False)),
         "mode": result.get("mode", "deterministic"),
+        "llm_enabled": bool(result.get("llm_enabled")),
+        "local_model": result.get("local_model"),
     }
     if result.get("error"):
         resp["error"] = result["error"]

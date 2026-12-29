@@ -13,7 +13,8 @@ def main():
     assert "120" in out["answer"], out
     assert "COUNT" in out["sql"], out
     assert out["mode"] == "deterministic", out
-    assert out["llm_enabled"] is False, out
+    # Local model optional: when running, it phrases verified answers.
+    assert isinstance(out["llm_enabled"], bool), out
     assert out["error"] is None, out
     assert len(out["thinking"]) >= 3 and "Understood:" in out["thinking"][0], out
 

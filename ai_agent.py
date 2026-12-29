@@ -23,6 +23,7 @@ import re
 from collections import deque
 
 from bombifind_agent import BombifindAgent, DEFAULT_DB, MAX_ROWS
+from local_llm import chat as llm_chat, llm_available, polish_answer
 
 PERSONA = "Alpha"
 MAX_HISTORY = 8
@@ -176,10 +177,23 @@ class AlphaAgent:
         self.core = BombifindAgent(db_path=db_path, llm_model=llm_model)
         self.max_rows = MAX_ROWS
         self.history: deque[dict] = deque(maxlen=MAX_HISTORY)
+        self.local_llm_url = os.environ.get("BOMBIFIND_LOCAL_LLM", "http://127.0.0.1:8766")
 
     @property
     def llm_enabled(self) -> bool:
-        return bool(self.core.llm_model)
+        """True when a real language model is available (local or configured)."""
+        return bool(self.core.llm_model) or llm_available(self.local_llm_url)
+
+    @property
+    def local_model_name(self) -> str:
+        if not llm_available(self.local_llm_url):
+            return None
+        try:
+            import json, urllib.request
+            with urllib.request.urlopen(self.local_llm_url.rstrip("/") + "/health", timeout=2) as r:
+                return json.load(r).get("model")
+        except Exception:
+            return "local"
 
     def _remember(self, question: str, result: dict):
         if result.get("error") or result.get("mode") == "guard":
@@ -280,12 +294,24 @@ class AlphaAgent:
         insight = _insight(resolved, result.get("rows") or [], error)
         if insight and insight not in answer:
             answer = answer.rstrip() + " " + insight
+
+        thinking = self._thinking(text, kind, resolved, result)
+        model_used = False
+        # Real local LLM polishes verified facts into Alpha's voice. The model
+        # never generates numbers directly; polish_answer rejects any extra digits.
+        if not error and llm_available(self.local_llm_url):
+            polished = polish_answer(resolved, answer, url=self.local_llm_url)
+            if polished:
+                answer = polished
+                model_used = True
+                thinking.append("Phrased by local Qwen2.5-1.5B model (verified against the numbers)")
+
         self._remember(text, result)
         return {
             "agent": self.name,
             "question": text,
             "resolved_question": resolved,
-            "thinking": self._thinking(text, kind, resolved, result),
+            "thinking": thinking,
             "explanation": result.get("explanation") or "",
             "answer": answer,
             "sql": result.get("sql") or "",
@@ -293,6 +319,7 @@ class AlphaAgent:
             "truncated": bool(result.get("truncated", False)),
             "mode": result.get("mode", "deterministic"),
             "llm_enabled": self.llm_enabled,
+            "local_model": self.local_model_name if model_used else None,
             "error": error,
         }
 

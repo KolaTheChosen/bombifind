@@ -3,7 +3,7 @@ name = "bombifind"
 version = "1.0.0"
 description = "Read-only natural-language SQLite assistant with a built-in AI agent and an AG-UI endpoint"
 requires-python = ">=3.10"
-dependencies = ["fastapi", "uvicorn", "sqlalchemy", "ag-ui-protocol", "askmedb", "pillow", "litellm"]
+dependencies = ["fastapi", "uvicorn", "sqlalchemy", "ag-ui-protocol", "askmedb", "pillow", "litellm", "torch", "transformers", "accelerate", "sentencepiece", "safetensors"]
 
 [project.scripts]
 bombifind = "bombifind_server:app"

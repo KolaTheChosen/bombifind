@@ -18,7 +18,9 @@ You need Python 3.10 or newer.
 pip install -r requirements.txt
 ```
 
-Or install the packages directly: `pip install fastapi uvicorn sqlalchemy ag-ui-protocol askmedb pillow`.
+This includes PyTorch, Transformers and Accelerate for the free local AI model. Model download happens automatically on first run (~3 GB, cached afterwards).
+
+For a one-command start (local model + app + browser), run `python run_app.py`.
 
 **2. Create the demo database (skip if `bombifind_demo.db` is already there)**
 
@@ -37,7 +39,7 @@ uvicorn bombifind_server:app --host 127.0.0.1 --port 8765
 Open `http://127.0.0.1:8765/health` in a browser. You should see:
 
 ```json
-{"status": "ok", "read_only": true, "database_only": true, "mode": "deterministic", "agent": "Alpha (Bombifind)", "persona": "Conversational, thoughtful, database-only", "max_rows": 50}
+{"status": "ok", "read_only": true, "database_only": true, "mode": "llm", "agent": "Alpha (Bombifind)", "persona": "Conversational, thoughtful, database-only", "local_llm": "Qwen/Qwen2.5-1.5B-Instruct", "max_rows": 50}
 ```
 
 **5. Chat in the browser**
@@ -52,6 +54,9 @@ Open `http://127.0.0.1:8765/ui` and type a question. Everything runs on your own
 - Visible `thinking` steps for every reply, so you can see how Alpha understood, checked, and concluded.
 - A plain-language `explanation` for every answer, so you get a simple gloss next to the raw SQL and rows.
 - Conversation memory and follow-ups: "and how many of those are completed?" resolves against the previous question.
+- **Free local AI model:** Qwen2.5-1.5B-Instruct (Apache 2.0) runs on this machine via `local_llm_server.py` on port 8766, on GPU if available. No API key, no cloud, no cost. Alpha uses it to phrase verified facts in a real conversational voice.
+- **Motion UI:** cinematic opening sequence, drifting perspective grid, pulsing halo, sweeping light beam, animated stat strip, and micro-interactions, with `prefers-reduced-motion` support.
+- **Extra AI endpoints:** `/api/schema` (table tour with meanings), `/api/suggestions` (context-aware questions + dataset summary), `/api/pulse` (headline metrics).
 - Read-only SQLite (`mode=ro`), single-SELECT guard, SQLite authorizer allowlist, 50-row cap and PII masking.
 - Three ways to talk to it: AG-UI 1.0 SSE (`POST /`), JSON API (`POST /api/ask`), and the browser chat (`GET /ui`).
 
@@ -65,8 +70,8 @@ Bombifind includes a small in-project AI assistant in `ai_agent.py`, called **Al
 - **Thinks out loud:** every reply includes short `thinking` steps (what it understood, what it checked, what it concluded), plus a one-line data-grounded takeaway when the numbers support one. It never invents facts.
 - **Converses and remembers:** Alpha keeps the last 8 database questions, so "and how many of those are completed?" reuses the previous table and topic.
 - **Database-only scope:** Alpha answers only questions about the tables in this database. Small talk, weather, jokes, general knowledge, and ambiguous input are declined without guessing or calling an LLM. Write attempts are blocked by the read-only guard.
-- **No key needed (default):** Alpha uses the schema-driven mapper offline. `POST /api/ask` returns `"agent": "Alpha"` and `/health` shows `"mode": "deterministic"`.
-- **With an LLM key:** set `BOMBIFIND_LLM_MODEL` (for example `anthropic/claude-haiku-4-5-20251001`) plus the matching provider key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.). Alpha then uses `askmedb` + LiteLLM to generate SQL with up to 3 self-correction attempts, still passing every statement through the same read-only guard, 50-row cap and PII masking.
+- **Free local model (default when running):** `local_llm_server.py` serves Qwen2.5-1.5B-Instruct on `http://127.0.0.1:8766`. Alpha queries the real database through the guarded mapper, then asks the local model to phrase those verified facts in its own voice. A number check rejects any reply that introduces a digit not present in the verified facts, so the model cannot invent numbers. If the local server is off, Alpha still works offline with its built-in voice.
+- **Optional cloud LLM:** set `BOMBIFIND_LLM_MODEL` plus a provider key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.) to also generate SQL via `askmedb` + LiteLLM with up to 3 self-correction attempts, still behind the same read-only guard, 50-row cap and PII masking.
 
 Try the agent directly from Python:
 
@@ -147,9 +152,15 @@ The stream emits `RUN_STARTED`, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, `T
 
 Open `http://127.0.0.1:8765/ui` for the built-in black-and-white chat page backed by `/api/ask`. It shows Alpha's thinking steps, the plain-language explanation, the answer, collapsible SQL and the masked rows.
 
+### AI extras
+
+- `GET /api/schema`: lists tables, row counts, columns and plain-language meanings.
+- `GET /api/suggestions`: returns context-aware starter questions and a short dataset summary.
+- `GET /api/pulse`: returns headline metrics (orders, completed, revenue, customers, products, employees).
+
 ### Health check: `GET /health`
 
-Returns `status`, `agent`, `read_only`, `database_only`, `persona`, `mode` (`deterministic`, `sql`, `guard`, or `llm`), and `max_rows`.
+Returns `status`, `agent`, `read_only`, `database_only`, `persona`, `local_llm`, `mode` (`deterministic`, `sql`, `guard`, or `llm`), and `max_rows`.
 
 ---
 
@@ -173,7 +184,9 @@ Schema inspection uses an isolated internal path for the two `PRAGMA` calls need
 | Environment variable | What it does | Default |
 | --- | --- | --- |
 | `BOMBIFIND_DB` | Path to the SQLite database file to query | `bombifind_demo.db` next to the script |
-| `BOMBIFIND_LLM_MODEL` | Enables optional LLM mode via `askmedb` when set, for example `anthropic/claude-haiku-4-5-20251001` | unset (deterministic mapper) |
+| `BOMBIFIND_LOCAL_LLM` | URL of the free local model server | `http://127.0.0.1:8766` |
+| `BOMBIFIND_LOCAL_MODEL` | Hugging Face model ID used by `local_llm_server.py` | `Qwen/Qwen2.5-1.5B-Instruct` |
+| `BOMBIFIND_LLM_MODEL` | Enables optional cloud LLM SQL generation via `askmedb` | unset (local model + schema mapper) |
 | Provider API key | Required only in LLM mode, for example `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` depending on the model | unset |
 
 Set variables in PowerShell before starting the server:
@@ -198,9 +211,10 @@ python test_bombifind.py
 python test_server.py
 python test_web.py
 python test_ai_agent.py
+python test_features.py
 ```
 
-`test_bombifind.py` checks the read-only URL, the SQL guard against write attempts and stacked statements, the SQLite authorizer, the 50-row cap, PII masking, and a range of natural-language questions. `test_server.py` checks `/health` and the exact AG-UI SSE event sequence, including masking and blocking a write request. `test_web.py` checks the `/ui` page, `/icon.png`, and the `/api/ask` JSON endpoint. `test_ai_agent.py` checks the in-project Alpha agent loop and its read-only guard. See [CONTRIBUTING.md](CONTRIBUTING.md) for the process and safety rules. All scripts are plain Python with no test runner needed.
+`test_bombifind.py` checks the read-only URL, the SQL guard against write attempts and stacked statements, the SQLite authorizer, the 50-row cap, PII masking, and a range of natural-language questions. `test_server.py` checks `/health` and the exact AG-UI SSE event sequence, including masking and blocking a write request. `test_web.py` checks the `/ui` page, `/icon.png`, and the `/api/ask` JSON endpoint. `test_ai_agent.py` checks Alpha's conversational loop, thinking steps, follow-ups and guard. `test_features.py` checks the schema tour, suggestions, pulse and local model health. See [CONTRIBUTING.md](CONTRIBUTING.md) for the process and safety rules. All scripts are plain Python with no test runner needed.
 
 ---
 
@@ -208,16 +222,21 @@ python test_ai_agent.py
 
 ```text
 bombifind-app/
-  ai_agent.py            # Alpha: in-project AI agent loop
+  ai_agent.py            # Alpha: conversational AI agent loop, memory, guardrails
+  local_llm_server.py    # Free local Qwen2.5-1.5B-Instruct model server (port 8766)
+  local_llm.py           # Bridge from Alpha to the local model, with number verification
+  features.py            # AI extras: schema tour, suggestions, dataset pulse
   bombifind_agent.py      # Read-only SQL guard, PII masking, question mapper, optional LLM path
   bombifind_server.py     # FastAPI app: POST / (AG-UI SSE), POST /api/ask, GET /ui, GET /health
   create_demo_db.py      # Builds bombifind_demo.db with sample customers, products, employees, orders
   test_bombifind.py       # Safety and behaviour checks
   test_server.py         # End-to-end AG-UI SSE checks
   test_web.py            # Web UI and /api/ask checks
-  ui.html                # Built-in browser chat page (served at /ui)
+  test_ai_agent.py       # Alpha's conversational loop and guard
+  test_features.py       # Schema tour, suggestions, pulse, local model health
+  ui.html                # Motion UI browser chat page (served at /ui)
   icon.png, icon.ico, favicon.png   # Bombifind mark (icon.png source, icon.ico multi-size, favicon.png)
-  run_app.py             # Launcher that starts the server and opens the browser
+  run_app.py             # Launcher that starts local model + server and opens the browser
   bombifind.spec          # PyInstaller build spec (optional)
   pyproject.toml, requirements.txt
   README.md              # This guide

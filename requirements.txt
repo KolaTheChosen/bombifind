@@ -5,3 +5,8 @@ ag-ui-protocol
 askmedb
 pillow
 litellm
+torch
+transformers
+accelerate
+sentencepiece
+safetensors
