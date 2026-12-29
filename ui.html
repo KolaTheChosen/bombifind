@@ -436,14 +436,13 @@ async function send() {
   }
   const data = await resp.json();
   let html = "";
+  html += "<p class='answer'>" + escapeHtml(data.answer || "No answer.").replace(/\n/g, "<br>") + "</p>";
   if (Array.isArray(data.thinking) && data.thinking.length) {
-    html += "<details class='thoughts' open><summary>Alpha's thinking (" + data.thinking.length + " steps)</summary><ol>";
+    html += "<details class='thoughts'><summary>How Alpha got this</summary><ol>";
     for (const step of data.thinking) html += "<li>" + escapeHtml(step) + "</li>";
     html += "</ol></details>";
   }
-  if (data.explanation) html += "<p class='explanation'>" + escapeHtml(data.explanation) + "</p>";
-  html += "<p class='answer'>" + escapeHtml(data.answer || "No answer.") + "</p>";
-  if (data.sql) html += "<details><summary>SQL</summary><pre class='sql'>" + escapeHtml(data.sql) + "</pre></details>";
+  if (data.sql) html += "<details><summary>SQL evidence</summary><pre class='sql'>" + escapeHtml(data.sql) + "</pre></details>";
   if (Array.isArray(data.rows) && data.rows.length) {
     let rows = "<table><tr><th>column</th><th>value</th></tr>";
     for (const row of data.rows.slice(0, 50)) {
@@ -454,9 +453,9 @@ async function send() {
       }
     }
     rows += "</table>";
-    html += "<p class='rows'>Rows (PII masked):</p>" + rows;
+    html += "<details><summary>Data evidence (" + data.rows.length + " row(s), personal details hidden)</summary>" + rows + "</details>";
   }
-  if (data.truncated) html += "<p class='rows'>Results truncated to 50 rows.</p>";
+  if (data.truncated) html += "<p class='rows'>Showing the first 50 rows.</p>";
   out.innerHTML = html;
   out.scrollIntoView({ block: "nearest", behavior: prefersReduced() ? "auto" : "smooth" });
   reset();

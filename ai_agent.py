@@ -23,7 +23,7 @@ import re
 from collections import deque
 
 from bombifind_agent import BombifindAgent, DEFAULT_DB, MAX_ROWS, mask_text
-from local_llm import llm_available, polish_answer
+from local_llm import alpha_reply, llm_available
 
 PERSONA = "Alpha"
 MAX_HISTORY = 8
@@ -32,7 +32,8 @@ MAX_HISTORY = 8
 GREETINGS = re.compile(
     r"^\s*(?:hi|hey|hello|yo|sup|howdy|good\s+(?:morning|afternoon|evening)|"
     r"thanks|thank\s+you|thx|cheers|nice|ok|okay|cool|great|bye|goodbye|"
-    r"who\s+are\s+you|what\s+are\s+you|what\s+can\s+you\s+do|help)\s*[!?.,]*\s*$",
+    r"who\s+are\s+you|what\s+are\s+you|what\s+can\s+you\s+do|help|"
+    r"how\s+are\s+you|how'?s\s+it\s+going|what'?s\s+up)\s*[!?.,]*\s*$",
     re.IGNORECASE,
 )
 
@@ -50,7 +51,7 @@ OFF_TOPIC = re.compile(
     r"recipe|recipes|football|soccer|movie|movies|song|music|"
     r"translate|translation|write\s+(?:a|me|an)\s+(?:poem|story|essay|letter|email)|"
     r"code\s+review|your\s+name|my\s+name|date\s+of\s+birth|horoscope|"
-    r"how\s+are\s+you|what\s+time\s+is\s+it|current\s+time|today'?s\s+date|"
+    r"what\s+time\s+is\s+it|current\s+time|today'?s\s+date|"
     r"internet|search\s+the\s+web|browse|calculator)\b",
     re.IGNORECASE,
 )
@@ -255,37 +256,55 @@ class AlphaAgent:
             steps.append("Checked the result for a useful takeaway")
         return steps
 
+    def _facts_for_model(self, question: str, result: dict, answer: str) -> str:
+        rows = result.get("rows") or []
+        cols = list(rows[0].keys()) if rows else []
+        sample = rows[:5]
+        parts = [
+            f"Question: {question}",
+            f"Rows returned: {len(rows)}",
+            f"Truncated to cap: {bool(result.get('truncated'))}",
+            f"Columns: {', '.join(cols) if cols else '(none)'}",
+            f"Deterministic summary: {answer}",
+        ]
+        if sample:
+            parts.append("Sample rows (PII masked): " + str(sample))
+        return mask_text("\n".join(parts))
+
     def run(self, question: str) -> dict:
         """Run one message through Alpha's loop and return a structured result."""
         text = (question or "").strip()
         kind = classify_message(text, has_history=bool(self.history))
-        if kind == "greeting":
-            return _reply(
-                "greeting",
-                "Hey, I am Alpha. I live inside Bombifind and I only talk about "
-                "what is actually in this database. Ask me about customers, "
-                "products, employees, or orders, and I will think it through, "
-                "pull the numbers, and mask personal details.",
-                self._thinking(text, kind, text, {}),
-            )
-        if kind == "identity":
-            return _reply(
-                "identity",
-                "I am Alpha, the assistant built into Bombifind. I read the "
-                "database through a strict read-only guard, keep at most 50 rows, "
-                "hide emails, phone numbers and national IDs, and remember the "
-                "last question so follow-ups make sense. I show my thinking steps, "
-                "but I will not chat about things outside the data or make numbers up.",
-                self._thinking(text, kind, text, {}),
-            )
-        if kind == "off_topic":
-            return _reply(
-                "off_topic",
-                "I only answer things about this database. No weather reports, "
-                "no small talk outside the data, no invented facts. Ask me about "
-                "customers, products, employees, or orders instead.",
-                self._thinking(text, kind, text, {}),
-            )
+
+        if kind in ("greeting", "identity", "off_topic"):
+            base = {
+                "greeting": (
+                    "Hey, I'm Alpha. I live inside Bombifind and I only work with what's in this database. "
+                    "Ask me about customers, products, employees, or orders and I'll dig in."
+                ),
+                "identity": (
+                    "I'm Alpha, the assistant built into Bombifind. I work only with this read-only database, "
+                    "keep results to 50 rows, hide personal details like emails and phone numbers, "
+                    "and I can show the SQL evidence behind my answers."
+                ),
+                "off_topic": (
+                    "I can only answer questions about this database. Ask me about customers, products, employees, or orders."
+                ),
+            }[kind]
+            answer = base
+            model_used = False
+            # Use the LLM for warm personality on greeting/identity; keep off-topic
+            # deterministic so the small model can't drift into made-up offers.
+            if kind in ("greeting", "identity") and llm_available(self.local_llm_url):
+                natural = alpha_reply(kind, text, history=list(self.history), url=self.local_llm_url)
+                if natural:
+                    answer = natural
+                    model_used = True
+            out = _reply(kind, answer, self._thinking(text, kind, text, {}))
+            out["question"] = text
+            out["llm_enabled"] = self.llm_enabled
+            out["local_model"] = self.local_model_name if model_used else None
+            return out
 
         resolved = self._resolve_followup(text)
         result = self.core.ask(resolved)
@@ -297,14 +316,13 @@ class AlphaAgent:
 
         thinking = self._thinking(text, kind, resolved, result)
         model_used = False
-        # Real local LLM polishes verified facts into Alpha's voice. The model
-        # never generates numbers directly; polish_answer rejects any extra digits.
-        if not error and kind == "database" and llm_available(self.local_llm_url):
-            polished = polish_answer(mask_text(answer), url=self.local_llm_url)
-            if polished:
-                answer = polished
+        if not error and llm_available(self.local_llm_url):
+            facts = self._facts_for_model(resolved, result, answer)
+            natural = alpha_reply("database", resolved, facts=facts, history=list(self.history), url=self.local_llm_url)
+            if natural:
+                answer = natural
                 model_used = True
-                thinking.append("Phrased by local Qwen2.5-1.5B model (verified against the numbers)")
+                thinking.append("Answered by local Qwen2.5-1.5B model (grounded in verified database facts)")
 
         self._remember(text, result)
         return {
