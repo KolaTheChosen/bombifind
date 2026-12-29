@@ -57,6 +57,20 @@ def main():
             if sql.startswith("SELECT 'DROP"):
                 continue
             raise AssertionError(f"Guard failed to block: {sql}")
+    # Expressions over PII columns are blocked (mask_rows only sees output names).
+    for pii_sql in [
+        "SELECT substr(email, 1, 5) FROM customers",
+        "SELECT COUNT(email) FROM customers",
+        "SELECT email || '@x' FROM customers",
+        "SELECT hex(phone) FROM customers",
+    ]:
+        try:
+            validate_readonly_sql(pii_sql)
+        except ReadOnlyViolation:
+            pass
+        else:
+            raise AssertionError(f"PII expression passed guard: {pii_sql}")
+
     # Legitimate literal containing a forbidden word must pass the lexer.
     assert validate_readonly_sql("SELECT 'DROP TABLE customers' AS note FROM orders")
 

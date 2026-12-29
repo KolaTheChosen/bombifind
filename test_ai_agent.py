@@ -57,6 +57,14 @@ def main():
     assert "explanation" in alias and "10" in alias["answer"], alias
     assert alias["thinking"], alias
 
+    # Reviewer regression: local LLM phrasing must never add PII or extra numbers.
+    from local_llm import _verified_reply
+
+    assert _verified_reply("Email ada.nowak@example.com", "10 customers") == ""
+    assert _verified_reply("There are 99 orders", "120 orders") == ""
+    assert _verified_reply("Sure thing! Here's how those facts sound: 10 customers", "10 customers") == ""
+    assert "10" in _verified_reply("The tally is ten customers.", "10 customers")
+
     agent.close()
     print("ALPHA AI AGENT CHECKS PASSED")
 

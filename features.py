@@ -6,8 +6,8 @@ only phrases verified facts, never invents numbers or tables.
 
 import re
 
-from bombifind_agent import execute_readonly, mask_rows
-from local_llm import llm_available, chat as llm_chat
+from bombifind_agent import execute_readonly, mask_text
+from local_llm import _verified_reply, chat as llm_chat, llm_available
 
 HERO_QUESTION = "What can you tell me about this database?"
 
@@ -28,7 +28,7 @@ def schema_tour(db_path: str) -> dict:
     }
     tables = []
     for (name,) in rows:
-        cols, _, _ = execute_readonly(db_path, f"SELECT * FROM {name} LIMIT 1", 1)
+        cols, _, _ = execute_readonly(db_path, f"SELECT * FROM {name} WHERE 1=0", 0)
         _, count_rows, _ = execute_readonly(db_path, f"SELECT COUNT(*) FROM {name}", 1)
         tables.append(
             {
@@ -109,7 +109,7 @@ def ai_summary(db_path: str) -> str:
             ],
             max_tokens=90,
         )
-        nums = set(re.findall(r"\d+(?:[.,]\d+)?", facts))
-        if reply and len(reply) < 300 and not (set(re.findall(r"\d+(?:[.,]\d+)?", reply)) - nums):
-            return reply
-    return "Alpha's dataset pulse: " + facts
+        safe = _verified_reply(reply, facts)
+        if safe:
+            return safe
+    return "Alpha's dataset pulse: " + mask_text(facts)

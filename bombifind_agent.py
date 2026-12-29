@@ -123,6 +123,19 @@ def validate_readonly_sql(sql: str) -> str:
         raise ReadOnlyViolation("SELECT INTO is not allowed")
     if re.search(r"\b(SELECT|WITH)\b.*\bINSERT\b", cleaned, re.IGNORECASE):
         raise ReadOnlyViolation("INSERT inside SELECT is not allowed")
+    # Expressions over PII columns (e.g. substr(email,1,5), COUNT(email),
+    # email || '@x') can leak personal data because mask_rows only inspects
+    # the output column name. Reject them outright.
+    pii_words = "|".join(re.escape(h) for h in PII_COLUMN_HINTS)
+    pii_func = re.compile(
+        r"(?:substr|substring|lower|upper|trim|length|replace|hex|coalesce|ifnull|count|concat|cast)\s*\([^)]*\b(?:"
+        + pii_words + r")\b",
+        re.IGNORECASE,
+    )
+    pii_concat = re.compile(r"\b(?:" + pii_words + r")\s*\|\|", re.IGNORECASE)
+    select_part = re.split(r"\bFROM\b", cleaned, maxsplit=1, flags=re.IGNORECASE)[0]
+    if pii_func.search(select_part) or pii_concat.search(select_part):
+        raise ReadOnlyViolation("Expressions over PII columns are not allowed")
     return sql.strip().rstrip(";").strip()
 
 
@@ -134,6 +147,9 @@ def _authorizer(action, arg1, arg2, dbname, source):
         sqlite3.SQLITE_FUNCTION,
         sqlite3.SQLITE_RECURSIVE,
     }
+    denied_functions = {"load_extension", "readfile", "writefile", "edit", "fts3_tokenizer"}
+    if action == sqlite3.SQLITE_FUNCTION and arg2 and arg2.lower() in denied_functions:
+        return sqlite3.SQLITE_DENY
     return sqlite3.SQLITE_OK if action in allowed else sqlite3.SQLITE_DENY
 
 

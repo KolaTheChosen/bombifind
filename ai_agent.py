@@ -22,8 +22,8 @@ import os
 import re
 from collections import deque
 
-from bombifind_agent import BombifindAgent, DEFAULT_DB, MAX_ROWS
-from local_llm import chat as llm_chat, llm_available, polish_answer
+from bombifind_agent import BombifindAgent, DEFAULT_DB, MAX_ROWS, mask_text
+from local_llm import llm_available, polish_answer
 
 PERSONA = "Alpha"
 MAX_HISTORY = 8
@@ -299,8 +299,8 @@ class AlphaAgent:
         model_used = False
         # Real local LLM polishes verified facts into Alpha's voice. The model
         # never generates numbers directly; polish_answer rejects any extra digits.
-        if not error and llm_available(self.local_llm_url):
-            polished = polish_answer(resolved, answer, url=self.local_llm_url)
+        if not error and kind == "database" and llm_available(self.local_llm_url):
+            polished = polish_answer(mask_text(answer), url=self.local_llm_url)
             if polished:
                 answer = polished
                 model_used = True
