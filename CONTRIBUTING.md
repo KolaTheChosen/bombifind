@@ -21,7 +21,7 @@ python test_ai_agent.py
 ## Where things live
 
 - `bombiget_agent.py`: read-only SQL guard, PII masking, schema-driven question mapping, optional `askmedb` LLM path.
-- `ai_agent.py`: the in-project Flint AI agent loop wrapping `BombiGetAgent`.
+- `ai_agent.py`: the in-project Flint AI agent loop, personality, and database-only scope check wrapping `BombiGetAgent`.
 - `bombiget_server.py`: FastAPI app (`POST /` AG-UI SSE, `POST /api/ask`, `GET /ui`, `GET /health`).
 - `ui.html`: black-and-white browser chat page.
 - `create_demo_db.py`: regenerates `bombiget_demo.db` (gitignored).
@@ -30,5 +30,6 @@ python test_ai_agent.py
 ## Safety rules
 
 - All SQL must go through `execute_readonly` (`mode=ro` + single-SELECT guard + `set_authorizer` allowlist).
+- Flint stays database-only: greetings redirect to the data, off-topic messages are declined, and no response may invent facts outside the database.
 - Never expose raw email, phone, or national ID values. Use `mask_rows` / `mask_text`.
 - Never commit secrets, `.env`, `__pycache__`, or the generated DB file.

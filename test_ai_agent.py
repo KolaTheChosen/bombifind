@@ -16,6 +16,21 @@ def main():
     assert out["llm_enabled"] is False, out
     assert out["error"] is None, out
 
+    # Personality: greetings get a warm hello and a nudge back to the data.
+    hi = agent.run("hi")
+    assert "Flint" in hi["answer"] and "database" in hi["answer"].lower(), hi
+    assert hi["sql"] == "" and hi["rows"] == [] and hi["mode"] == "guard", hi
+
+    # Strict scope: off-topic questions never reach the database or general chat.
+    for q in ["What is the weather in Warsaw?", "Tell me a joke", "How are you?"]:
+        off = agent.run(q)
+        assert "only answer" in off["answer"].lower(), (q, off)
+        assert off["sql"] == "" and off["rows"] == [] and off["mode"] == "guard", (q, off)
+
+    # Ambiguous input without a database signal is refused, not guessed.
+    vague = agent.run("Tell me something interesting")
+    assert "only answer" in vague["answer"].lower(), vague
+
     blocked = agent.run("DROP TABLE customers")
     assert "Blocked" in blocked["answer"], blocked
     assert blocked["sql"] == "", blocked

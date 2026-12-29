@@ -37,7 +37,7 @@ uvicorn bombiget_server:app --host 127.0.0.1 --port 8765
 Open `http://127.0.0.1:8765/health` in a browser. You should see:
 
 ```json
-{"status": "ok", "agent": "BombiGet", "read_only": true, "mode": "deterministic", "max_rows": 50}
+{"status": "ok", "read_only": true, "database_only": true, "mode": "deterministic", "agent": "Flint (BombiGet)", "persona": "Friendly, concise, database-only", "max_rows": 50}
 ```
 
 **5. Chat in the browser**
@@ -57,8 +57,10 @@ Open `http://127.0.0.1:8765/ui` and type a question. Everything runs on your own
 
 ## Built-in AI agent (Flint)
 
-BombiGet includes a small in-project AI agent in `ai_agent.py`, called **Flint**. It wraps the guarded SQL agent in a single loop: question -> guarded read-only query -> plain-language explanation + answer + SQL + masked rows.
+BombiGet includes a small in-project AI agent in `ai_agent.py`, called **Flint**. It wraps the guarded SQL agent in a single loop: question -> scope check -> guarded read-only query -> plain-language explanation + answer + SQL + masked rows.
 
+- **Personality:** friendly, concise, and consistent. Greetings like `hi` get a warm hello that points you back to the data. Refusals stay polite and keep the exact safety reason.
+- **Database-only scope:** Flint answers only questions about the tables in this database. Small talk, weather, jokes, general knowledge, and ambiguous input are declined without guessing or calling an LLM. Write attempts are blocked by the read-only guard.
 - **No key needed (default):** Flint uses the schema-driven mapper offline. `POST /api/ask` returns `"agent": "Flint"` and `/health` shows `"mode": "deterministic"`.
 - **With an LLM key:** set `BOMBIGET_LLM_MODEL` (for example `anthropic/claude-haiku-4-5-20251001`) plus the matching provider key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.). Flint then uses `askmedb` + LiteLLM to generate SQL with up to 3 self-correction attempts, still passing every statement through the same read-only guard, 50-row cap and PII masking.
 
@@ -89,7 +91,7 @@ These work with the generated demo database (after `python create_demo_db.py`):
 
 You can also type a plain read-only SQL `SELECT` directly, for example `SELECT category, COUNT(*) FROM products GROUP BY category`. It still goes through the same guard, 50-row cap and PII masking.
 
-Questions BombiGet cannot map to the database produce a plain message instead of a guess, for example `What is the weather in Warsaw?`.
+Questions outside the database, such as `What is the weather in Warsaw?`, or `hi`, get a friendly Flint reply that keeps the conversation on the data. No off-topic chat and no guessed answers.
 
 ---
 
@@ -141,7 +143,7 @@ Open `http://127.0.0.1:8765/ui` for the built-in black-and-white chat page backe
 
 ### Health check: `GET /health`
 
-Returns `status`, `agent`, `read_only`, `mode` (`deterministic`, `sql`, `guard`, or `llm`), and `max_rows`.
+Returns `status`, `agent`, `read_only`, `database_only`, `persona`, `mode` (`deterministic`, `sql`, `guard`, or `llm`), and `max_rows`.
 
 ---
 

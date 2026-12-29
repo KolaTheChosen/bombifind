@@ -27,7 +27,7 @@ from bombiget_agent import DEFAULT_DB
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-app = FastAPI(title="BombiGet", description="Read-only SQLite AG-UI agent")
+app = FastAPI(title="BombiGet", description="Read-only, database-only SQLite AG-UI agent (Flint)")
 agent = FlintAgent(os.environ.get("BOMBIGET_DB", DEFAULT_DB))
 encoder = EventEncoder()
 
@@ -37,8 +37,10 @@ def health():
     return {
         "status": "ok",
         "read_only": True,
+        "database_only": True,
         "mode": "llm" if agent.llm_enabled else "deterministic",
         "agent": "Flint (BombiGet)",
+        "persona": "Friendly, concise, database-only",
         "max_rows": 50,
     }
 
